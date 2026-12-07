@@ -79,7 +79,7 @@ func AddGlobalDailyTokenUsage(tokens int64) error {
 		return nil
 	}
 
-	_, _, enabled, err := parseGlobalDailyTokenLimit(os.Getenv(globalDailyTokenLimitEnv))
+	_, enabled, err := parseGlobalDailyTokenLimit(os.Getenv(globalDailyTokenLimitEnv))
 	if err != nil || !enabled {
 		return err
 	}
