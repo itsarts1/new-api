@@ -347,7 +347,7 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 		rawTokens = int64(params.PromptTokens) + int64(params.CompletionTokens)
 	}
 	if rawTokens > 0 {
-		if err := AddGlobalDailyTokenUsage(c.GetString(common.RequestIdKey), rawTokens); err != nil {
+		if err := AddGlobalDailyTokenUsage(rawTokens); err != nil {
 			logger.LogError(c, common.LogText("failed to update global daily token usage: %s", err.Error()))
 		}
 	}
