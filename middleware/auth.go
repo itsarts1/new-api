@@ -653,8 +653,37 @@ func TokenAuth() func(c *gin.Context) {
 		if err != nil {
 			return
 		}
+		if shouldEnforceGlobalDailyTokenLimit(c) {
+			used, limit, enabled, limitErr := model.GlobalDailyTokenLimitStatus()
+			if limitErr != nil {
+				common.SysLog(common.LogText("global daily token limit check failed: %s", limitErr.Error()))
+				abortWithOpenAiMessage(c, http.StatusServiceUnavailable, "The platform token limit is temporarily unavailable.")
+				return
+			}
+			if enabled && used >= limit {
+				abortWithOpenAiMessage(c, http.StatusTooManyRequests, fmt.Sprintf("The platform daily token quota is exhausted (%d/%d tokens). It resets at 00:00 UTC.", used, limit))
+				return
+			}
+		}
 		c.Next()
 	}
+}
+
+func shouldEnforceGlobalDailyTokenLimit(c *gin.Context) bool {
+	if c == nil || c.Request == nil || c.Request.URL == nil {
+		return false
+	}
+	path := c.Request.URL.Path
+	if strings.HasPrefix(path, "/v1beta/") {
+		return c.Request.Method == http.MethodPost
+	}
+	if !strings.HasPrefix(path, "/v1/") {
+		return false
+	}
+	if c.Request.Method == http.MethodGet {
+		return path == "/v1/realtime" || path == "/v1/responses"
+	}
+	return c.Request.Method == http.MethodPost
 }
 
 func applyWebSocketSubprotocolAuthorization(header http.Header) bool {
