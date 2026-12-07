@@ -331,6 +331,7 @@ type RecordConsumeLogParams struct {
 	Quota            int               `json:"quota"`
 	Content          []*common.Message `json:"content"`
 	TokenId          int               `json:"token_id"`
+	RawTokens        int64             `json:"raw_tokens,omitempty"`
 	UseTimeSeconds   int               `json:"use_time_seconds"`
 	IsStream         bool              `json:"is_stream"`
 	Group            string            `json:"group"`
@@ -341,6 +342,15 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	// Request plugin report hooks read what the request settled, whether or
 	// not consume logs are kept.
 	common.SetContextKey(c, constant.ContextKeyConsumeLog, &params)
+	rawTokens := params.RawTokens
+	if rawTokens <= 0 {
+		rawTokens = int64(params.PromptTokens) + int64(params.CompletionTokens)
+	}
+	if rawTokens > 0 {
+		if err := AddGlobalDailyTokenUsage(c.GetString(common.RequestIdKey), rawTokens); err != nil {
+			logger.LogError(c, common.LogText("failed to update global daily token usage: %s", err.Error()))
+		}
+	}
 	if !common.LogConsumeEnabled {
 		return
 	}
