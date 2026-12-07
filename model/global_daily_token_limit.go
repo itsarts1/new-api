@@ -20,12 +20,9 @@ const (
 )
 
 const incrementGlobalDailyTokenUsageScript = `
-if redis.call("SET", KEYS[2], "1", "NX", "EX", ARGV[2]) then
-	local total = redis.call("INCRBY", KEYS[1], ARGV[1])
-	redis.call("EXPIRE", KEYS[1], ARGV[2])
-	return total
-end
-return tonumber(redis.call("GET", KEYS[1]) or "0")
+local total = redis.call("INCRBY", KEYS[1], ARGV[1])
+redis.call("EXPIRE", KEYS[1], ARGV[2])
+return total
 `
 
 func parseGlobalDailyTokenLimit(raw string) (int64, bool, error) {
@@ -70,9 +67,11 @@ func GlobalDailyTokenLimitStatus() (used, limit int64, enabled bool, err error) 
 	return used, limit, true, nil
 }
 
-// AddGlobalDailyTokenUsage records actual prompt plus completion tokens once
-// per request. The date-scoped Redis key rolls over automatically at 00:00 UTC.
-func AddGlobalDailyTokenUsage(requestID string, tokens int64) error {
+// AddGlobalDailyTokenUsage records actual prompt plus completion tokens.
+// The date-scoped Redis key rolls over automatically at 00:00 UTC. Each
+// settlement is counted separately because a Realtime WebSocket can settle
+// multiple responses under one HTTP request ID.
+func AddGlobalDailyTokenUsage(tokens int64) error {
 	if tokens < 0 {
 		return errors.New("global daily token usage cannot be negative")
 	}
@@ -87,18 +86,11 @@ func AddGlobalDailyTokenUsage(requestID string, tokens int64) error {
 	if !common.RedisEnabled || common.RDB == nil {
 		return errors.New("Redis is required when GLOBAL_DAILY_TOKEN_LIMIT is enabled")
 	}
-	if requestID == "" {
-		requestID = common.NewRequestId()
-	}
 
-	now := time.Now().UTC()
-	date := now.Format("2006-01-02")
-	counterKey := globalDailyTokenUsageKey(now)
-	dedupeKey := "new-api:global-daily-token-recorded:" + date + ":" + requestID
 	_, err = common.RDB.Eval(
 		context.Background(),
 		incrementGlobalDailyTokenUsageScript,
-		[]string{counterKey, dedupeKey},
+		[]string{globalDailyTokenUsageKey(time.Now())},
 		tokens,
 		globalDailyTokenTTLSeconds,
 	).Result()
